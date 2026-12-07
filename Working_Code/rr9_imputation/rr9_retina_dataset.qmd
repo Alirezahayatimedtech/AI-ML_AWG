@@ -7,10 +7,10 @@ format:
         toc-depth: 5
         code-fold: true
         page-layout: full
-        code-overflow: wrap
-        embed-resources: true 
+        code-overflow: wrap 
         anchor-sections: true
 ---
+
 ## Digital Twin Project Description
 Space biology confronts a critical obstacle: the challenge of incomplete data due to the logistical complexities and high costs of space missions. Addressing this issue, this research presents strategies that integrate AI and digital twin technology to overcome the limitations posed by sparse datasets in space biology research.
 
@@ -54,6 +54,13 @@ import seaborn as sns
 import plotly.express as px
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
+from sklearn.impute import KNNImputer, SimpleImputer
+from feature_engine.imputation import RandomSampleImputer
+from sklearn.experimental import enable_iterative_imputer
+from sklearn.impute import IterativeImputer
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import BaggingRegressor
 import requests
 import logging
 import os
@@ -65,7 +72,7 @@ warnings.simplefilter(action='ignore', category=FutureWarning)
 ```{python}
 #| echo: False
 #| label: Logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 ```
 ```{python}
 #| echo: False
@@ -94,6 +101,7 @@ GSM_DICT = {
 ## Load Data
 We are downloading all the relevant data as shown in the the table below.
 ```{python}
+#| label: Load data Cell
 #| echo: False
 data_to_download=pd.DataFrame({'Data Type':['rnaseq', 'Zo-1(ImmunoStaining Microcopy)', 'TUNEL Assay', 'PECAM(ImmunoStaining Microscopy)', 'microct(Micro CT)', 'PNA(ImmunoStaining Microscopy)', 'HNE(ImmunoStaining Microscopy)', 'Tonometry', 'Protein(Proteomics)'],
 'Data Links':['https://osdr.nasa.gov/geode-py/ws/studies/OSD-255/download?source=datamanager&file=GLDS-255_rna_seq_Normalized_Counts.csv','https://osdr.nasa.gov/geode-py/ws/studies/OSD-568/download?source=datamanager&file=LSDS-5_immunostaining_microscopy_Zo-1tr_TRANSFORMED.csv','https://osdr.nasa.gov/geode-py/ws/studies/OSD-568/download?source=datamanager&file=LSDS-5_immunostaining_microscopy_TUNELtr_TRANSFORMED.csv','https://osdr.nasa.gov/geode-py/ws/studies/OSD-568/download?source=datamanager&file=LSDS-5_immunostaining_microscopy_PECAMtr_TRANSFORMED.csv', 'https://osdr.nasa.gov/geode-py/ws/studies/OSD-557/download?source=datamanager&file=LSDS-1_microCT_MicroCT_Transformed_Reusable_Results.csv', 'https://osdr.nasa.gov/geode-py/ws/studies/OSD-557/download?source=datamanager&file=LSDS-1_immunostaining_microscopy_PNAtr_Transformed_Reusable_Results.csv',
@@ -153,6 +161,7 @@ sc_gp = pd.DataFrame({'Source Name': ["F1", "F2", "F3", "F4", "F5", "F6", "F7", 
 The below table shows number of features in each dataset that constitute the RR9 multi-modal data. This is useful in identifying the maximum number of PCA components required to explain the cumulative variance in the dataset.
 ```{python}
 #| echo: False
+#| label: Summarize Data
 # Drop "Sample Name" and a couple other irrelevant columns
 zo1.drop(columns=['Sample_Name'], inplace=True)
 tunel.drop(columns=['Sample_Name'], inplace=True)
@@ -193,6 +202,7 @@ show(shape_summary_df)
 ## Summary of the Merged Data frame
 ```{python}
 #| echo: False
+#| label: Summarize Data Merged Data Frame
 rr9_all_df.describe(include='all')
 cat_cols = {
     'tonometry':tonometry.columns.tolist(),
@@ -230,6 +240,7 @@ plt.show()
 
 ```{python}
 #| echo: False
+#| label: PCA Function Definition
 # Prior to running PCA, all the tonometry data needs to be normalized.
 def perform_pca(df,ideal_pca_components=2, dataset_name=tonometry):
     '''
@@ -298,13 +309,78 @@ def perform_pca(df,ideal_pca_components=2, dataset_name=tonometry):
 #### PCA on RNASeq
 ```{python}
 #| echo: False
+#| label: PCA on RNASeq
 rnaseq_pca_df, scatter_plt  = perform_pca(rr9_all_df,dataset_name=rnaseq)
 scatter_plt.show()
 ```
 
+#### PCA on RNASeq for Only Predictive Genes for Phenotype
+```{python}
+#| label: PCA on RNASeq of Predictive Genes
+#| echo: false
+genes_predictive_of_phenotypes = [
+    'ENSMUSG00000021185',
+    'ENSMUSG00000021432',
+    'ENSMUSG00000021712',
+    'ENSMUSG00000023484',
+    'ENSMUSG00000025484',
+    'ENSMUSG00000026768',
+    'ENSMUSG00000028184',
+    'ENSMUSG00000028423',
+    'ENSMUSG00000029499',
+    'ENSMUSG00000036636',
+    'ENSMUSG00000039994',
+    'ENSMUSG00000041685',
+    'ENSMUSG00000042190',
+    'ENSMUSG00000045318',
+    'ENSMUSG00000050538',
+    'ENSMUSG00000052373',
+    'ENSMUSG00000068250',
+    'ENSMUSG00000068394',
+    'ENSMUSG00000070822',
+    'ENSMUSG00000073879',
+    'ENSMUSG00000084408',
+    'ENSMUSG00000097061',
+    'ENSMUSG00000097180',
+    'ENSMUSG00000106147',
+    'ENSMUSG00000107195',
+    'ENSMUSG00000110357',
+]
+set(genes_predictive_of_phenotypes).issubset(rnaseq.columns.to_list())
+
+# Filter the RNASeq dataset to include only the genes predictive of phenotypes
+filtered_rnaseq = rnaseq[genes_predictive_of_phenotypes]
+
+# Perform PCA on the filtered dataset
+phenotype_rnaseq_pca_df, scatter_plt = perform_pca(rr9_all_df, dataset_name=filtered_rnaseq)
+scatter_plt.show()
+```
+
+#### PCA on Phenotype Related RNASeq Genes
+```{python}
+#| label: PCA on Phenotype Related Genes RNASeq
+#| echo: false
+# Read the gene list from the file
+with open('pheno_genes.txt', 'r') as file:
+    pheno_genes = [line.strip() for line in file]
+
+# Filter the gene list to include only those present in the RNASeq dataset
+found_genes = [gene for gene in pheno_genes if gene in rnaseq.columns]
+print(len(found_genes), "genes found in the RNASeq dataset.")
+
+# Filter the RNASeq dataset to include only the genes predictive of phenotypes
+filtered_pheno_genes_rnaseq = rnaseq[found_genes]
+
+# Perform PCA on the filtered dataset
+pheno_genes_rnaseq_pca_df, scatter_plt = perform_pca(rr9_all_df, dataset_name=filtered_pheno_genes_rnaseq)
+scatter_plt.show()
+```
+
+
 #### PCA on Proteomics
 ```{python}
 #| echo: False
+#| label: PCA on Proteomics
 protein_pca_df, scatter_plt = perform_pca(rr9_all_df,dataset_name=protein)
 scatter_plt
 ```
@@ -312,6 +388,7 @@ scatter_plt
 #### PCA on TUNEL Assay
 ```{python}
 #| echo: False
+#| label: PCA on TUNEL Assay
 tunel_pca_df, scatter_plt = perform_pca(rr9_all_df,dataset_name=tunel)
 scatter_plt
 # protein, zo1, tunel, pecam, microct, pna, hne
@@ -320,6 +397,7 @@ scatter_plt
 #### PCA on HNE Immunostaining Micoscopy
 ```{python}
 #| echo: False
+#| label: PCA on HNE Data
 hne_pca_df, scatter_plt = perform_pca(rr9_all_df,dataset_name=hne)
 
 scatter_plt.show()
@@ -330,6 +408,7 @@ scatter_plt.show()
 #### PCA on Micro CT
 ```{python}
 #| echo: False
+#| label: PCA on Micro CT Data
 miroct_pca_df, scatter_plt = perform_pca(rr9_all_df,dataset_name=microct)
 
 scatter_plt.show()
@@ -340,7 +419,7 @@ scatter_plt.show()
 Zo-1, PECAM, PNA and HNE are all immunostaining microscopy. It would be useful to see if combining them all helps in better separation between the groups.
 ```{python}
 #| echo: False
-# Combining all Immunostaining microscopy data
+#| label: PCA by Combining all Immunostaining microscopy data
 immuno_mic = pd.concat([zo1, pecam, pna, hne], axis=1, join='outer')
 immuno_mic_pca_df, scatter_plt = perform_pca(rr9_all_df,dataset_name=immuno_mic)
 
@@ -354,3 +433,117 @@ From the PCA analysis of different datasets, it seems like there is fair separat
 HNE Immunostaining microscopy has data across four different groups (F, GC, Viv, CC2) and RNASeq is available for two different groups (F and GC). Among these F15-F20 and GC15-20 have data for both HNE and RNASeq.
 
 To be able to anchor the imputation of RNASeq data onto biological characteristic, the correlation between RNASeq and HNE needs to be determined.
+
+```{python}
+#| label: Function definition for Analyzing Correlation
+#| echo: false
+def analyze_correlation(dataset_name, gene_list, rr9_all_df):
+    """
+    Analyze the correlation between a given dataset and a list of genes.
+
+    Parameters:
+    - dataset_name: DataFrame, the dataset to analyze (e.g., TUNEL, HNE, etc.)
+    - gene_list: list, the list of genes to analyze
+    - rr9_all_df: DataFrame, the merged RR9 dataset containing all data
+
+    Returns:
+    - None, displays heatmaps for correlation matrices
+    """
+    # Select relevant columns
+    rna_cols_to_select = gene_list + ['Source Name', 'Group']
+    dataset_cols_to_select = dataset_name.columns.tolist() + ['Source Name', 'Group']
+    
+    # Filter and drop missing values
+    rnaseq_filtered = rr9_all_df[rna_cols_to_select].dropna(how='any').reset_index(drop=True)
+    dataset_filtered = rr9_all_df[dataset_cols_to_select].dropna(how='any').reset_index(drop=True)
+    
+    # Merge the two datasets
+    combined_df = pd.merge(dataset_filtered, rnaseq_filtered, on=['Source Name', 'Group'], how='inner')
+    groups = combined_df['Group'].unique()
+    
+    # Iterate over each group and compute the correlation matrix
+    for group in groups:
+        # Filter data for the current group
+        group_indices = combined_df[combined_df['Group'] == group].index
+        dataset_group = dataset_filtered.loc[group_indices]
+        rnaseq_group = rnaseq_filtered.loc[group_indices]
+        
+        # Concatenate the two dataframes along the columns
+        combined_group_df = pd.concat([dataset_group, rnaseq_group], axis=1)
+        
+        # Compute the correlation matrix
+        correlation_matrix = combined_group_df.corr(numeric_only=True)
+        
+        # Plot the heatmap
+        sns.heatmap(
+            correlation_matrix,
+            cmap='coolwarm',
+            annot=False,
+            cbar_kws={'label': 'Correlation Coefficient'}
+        )
+        plt.title(f"Correlation Matrix for Group: {group}")
+        plt.show()
+
+analyze_correlation(hne, found_genes, rr9_all_df=rr9_all_df)
+analyze_correlation(hne, genes_predictive_of_phenotypes, rr9_all_df=rr9_all_df)
+```
+
+
+## Data Analysis Correlation Between TUNEL Assay and RNASeq
+The reason to select TUNEL for correlation analysis is that TUNEL assay points seem to separate out cleaner on the PCA plots than HNE data points between different groups.
+TUNEL Assay has data across four different groups (F, GC, Viv, CC2) and RNASeq is available for two different groups (F and GC). Among these F15-F20 and GC15-20 have data for both TUNEL and RNASeq.
+
+To be able to anchor the imputation of RNASeq data onto biological characteristic, the correlation between RNASeq and TUNEL needs to be determined.
+
+```{python}
+#| label: Correlation Analysis on Found Genes and TUNEL data
+#| echo: false
+analyze_correlation(tunel, found_genes, rr9_all_df=rr9_all_df)
+analyze_correlation(tunel, genes_predictive_of_phenotypes, rr9_all_df=rr9_all_df)
+```
+
+
+# Imputation of Relevant Genes from Tunel data
+First step is to see how many genes of the interested gene list do not have data.
+Imputation will be done in two groups: F(light) and not F(light).
+Samples F9 and F11 have RNASeq values, but not TUNEL assay values. 
+```{python}
+#| echo: false
+#| label: Separating Flight and Non Flight Data
+flight_relevant_genes = rr9_all_df[rr9_all_df['Group'] == 'F'][found_genes+genes_predictive_of_phenotypes + ['Source Name', 'Group']]
+
+non_flight_relevant_genes = rr9_all_df[rr9_all_df['Group'] != 'F'][found_genes+genes_predictive_of_phenotypes + ['Source Name', 'Group']]
+
+flight_tunel_data = rr9_all_df[rr9_all_df['Group'] == 'F'][tunel.columns.to_list() + ['Source Name', 'Group']]
+non_flight_tunel_data = rr9_all_df[rr9_all_df['Group'] != 'F'][tunel.columns.to_list() + ['Source Name', 'Group']]
+
+flight_data = rr9_all_df[rr9_all_df['Group'] == 'F'][tunel.columns.to_list()+ tonometry.columns.tolist()+ protein.columns.tolist()+zo1.columns.tolist()+ pecam.columns.tolist()+ microct.columns.tolist()+ pna.columns.tolist()+ hne.columns.tolist()+ ['Source Name', 'Group']]
+
+non_flight_data = rr9_all_df[rr9_all_df['Group'] != 'F'][tunel.columns.to_list()+ tonometry.columns.tolist()+ protein.columns.tolist()+zo1.columns.tolist()+ pecam.columns.tolist()+ microct.columns.tolist()+ pna.columns.tolist()+ hne.columns.tolist() + ['Source Name', 'Group']]
+
+merged_flight_data = pd.merge(
+    flight_relevant_genes,
+    flight_data, # use flight_tunel_data if imputing just from tunel data
+    on=['Source Name', 'Group'],
+    how='outer'
+)
+
+merged_non_flight_data = pd.merge(
+    non_flight_relevant_genes,
+    non_flight_data, # use non_flight_tunel_Data if imputing from only tunel data
+    on=['Source Name', 'Group'],
+    how='outer'
+)
+
+merged_non_flight_data = pd.merge(
+    non_flight_relevant_genes,
+    non_flight_data, # use non_flight_tunel_Data if imputing from only tunel data
+    on=['Source Name', 'Group'],
+    how='outer'
+)
+
+merged_flight_data.to_csv("merged_flight_data.csv", index=False)
+merged_non_flight_data.to_csv("merged_non_flight_data.csv", index=False)
+
+```
+
